@@ -350,13 +350,23 @@ public class RotaryService extends AccessibilityService implements
      * screen. No global action is performed if the relevant element of this array is
      * {@link #INVALID_GLOBAL_ACTION}.
      */
-    private int[] mOffScreenNudgeGlobalActions;
+    private int[] mOffScreenNudgeGlobalActions = {
+            INVALID_GLOBAL_ACTION,
+            INVALID_GLOBAL_ACTION,
+            INVALID_GLOBAL_ACTION,
+            INVALID_GLOBAL_ACTION
+    };
     /**
      * Key codes of click events to inject when the user nudges up, down, left, or right off the
      * edge of the screen. No event is injected if the relevant element of this array is
      * {@link KeyEvent#KEYCODE_UNKNOWN}.
      */
-    private int[] mOffScreenNudgeKeyCodes;
+    private int[] mOffScreenNudgeKeyCodes = {
+            KEYCODE_UNKNOWN,
+            KEYCODE_UNKNOWN,
+            KEYCODE_UNKNOWN,
+            KEYCODE_UNKNOWN
+    };
     /**
      * Intents to launch an activity when the user nudges up, down, left, or right off the edge of
      * the screen. No activity is launched if the relevant element of this array is null.
@@ -1293,10 +1303,12 @@ public class RotaryService extends AccessibilityService implements
             // there is no need to restore view focus inside it, because the FocusParkingView will
             // restore view focus when the window gains focus.
             if (window.getType() != TYPE_INPUT_METHOD) {
-                AccessibilityNodeInfo focusedNode = mNavigator.findFocusedNodeInRoot(root);
-                if (focusedNode != null) {
-                    setFocusedNode(focusedNode);
-                    focusedNode.recycle();
+                if (window.isFocused()) {
+                    AccessibilityNodeInfo focusedNode = mNavigator.findFocusedNodeInRoot(root);
+                    if (focusedNode != null) {
+                        setFocusedNode(focusedNode);
+                        focusedNode.recycle();
+                    }
                 }
                 return;
             }
@@ -1375,7 +1387,8 @@ public class RotaryService extends AccessibilityService implements
     }
 
     /** Handles controller center button event. */
-    private void handleCenterButtonEvent(int action) {
+    @VisibleForTesting
+    void handleCenterButtonEvent(int action) {
         if (!isValidAction(action)) {
             return;
         }
@@ -1435,6 +1448,9 @@ public class RotaryService extends AccessibilityService implements
             return;
         }
         mHandler.removeMessages(MSG_LONG_PRESS);
+        if (!isValidClick(mFocusedNode)) {
+            return;
+        }
         boolean success = mFocusedNode.performAction(ACTION_CLICK);
         L.d((success ? "Succeeded in performing" : "Failed to perform")
                 + " ACTION_CLICK on " + mFocusedNode);
@@ -1445,6 +1461,9 @@ public class RotaryService extends AccessibilityService implements
     private void handleCenterButtonLongPressEvent() {
         mLongPressTriggered = true;
         if (initFocus() || mFocusedNode == null) {
+            return;
+        }
+        if (!isValidClick(mFocusedNode)) {
             return;
         }
         boolean success = mFocusedNode.performAction(ACTION_LONG_CLICK);
@@ -1738,6 +1757,9 @@ public class RotaryService extends AccessibilityService implements
      * rather than app-specific ones.
      */
     private boolean handleAppAgnosticOffScreenNudge(@View.FocusRealDirection int direction) {
+        if (mOffScreenNudgeGlobalActions == null || mOffScreenNudgeKeyCodes == null) {
+            return false;
+        }
         int directionIndex = DIRECTION_TO_INDEX.get(direction);
         int globalAction = mOffScreenNudgeGlobalActions[directionIndex];
         if (globalAction != INVALID_GLOBAL_ACTION) {
@@ -2028,6 +2050,26 @@ public class RotaryService extends AccessibilityService implements
         boolean result = window.isFocused();
         Utils.recycleWindow(window);
         return result;
+    }
+
+    private boolean isValidClick(@NonNull AccessibilityNodeInfo node) {
+        if (isInFocusedWindow(node)
+                || mNavigator.isHostNode(node)
+                || mNavigator.isClientNode(node)) {
+            return true;
+        }
+        AccessibilityWindowInfo window = node.getWindow();
+        if (window != null) {
+            try {
+                if (window.getType() == TYPE_APPLICATION) {
+                    L.w("Refusing to click into unfocused application window");
+                    return false;
+                }
+            } finally {
+                Utils.recycleWindow(window);
+            }
+        }
+        return true;
     }
 
     private void updateDirectManipulationMode(@NonNull AccessibilityEvent event, boolean enable) {
