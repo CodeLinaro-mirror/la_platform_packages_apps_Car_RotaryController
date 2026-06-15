@@ -2255,6 +2255,7 @@ public class NavigatorTest {
             mIntent.putExtra(NavigatorTestActivity.KEY_LAYOUT_ID, layoutResId);
         }
         mActivityRule.launchActivity(mIntent);
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync();
         PollingCheck.waitFor(() -> (mWindowRoot = sUiAutomation.getRootInActiveWindow()) != null);
     }
 
