@@ -34,6 +34,7 @@ import android.view.inputmethod.InputMethodSubtype;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.VisibleForTesting;
 
 import com.android.internal.util.dump.DualDumpOutputStream;
 
@@ -262,11 +263,15 @@ class ImeSwitcher {
     }
 
     @Nullable
-    private static String getRotaryInputMethod(InputMethodManager imm) {
+    @VisibleForTesting
+    static String getRotaryInputMethod(InputMethodManager imm) {
         // getInputMethodList() is used rather than getEnabledInputMethodList() because the Rotary
         // IME could be installed on the system but not actively enabled.
         List<InputMethodInfo> installedImes = imm.getInputMethodList();
         for (InputMethodInfo imi : installedImes) {
+            if (!imi.isSystem()) {
+                continue;
+            }
             List<InputMethodSubtype> subtypes = imm.getEnabledInputMethodSubtypeList(imi,
                     /* allowsImplicitlyEnabledSubtypes= */ true);
             for (InputMethodSubtype subtype : subtypes) {

@@ -23,6 +23,7 @@ import static android.view.accessibility.AccessibilityEvent.TYPE_VIEW_CLICKED;
 import static android.view.accessibility.AccessibilityEvent.TYPE_VIEW_FOCUSED;
 import static android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED;
 import static android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION;
+import static android.view.accessibility.AccessibilityWindowInfo.TYPE_SYSTEM;
 
 import static com.android.car.rotary.ComposeActivityKt.LEFT_FOCUS_AREA_CONTENT_DESCRIPTION;
 import static com.android.car.rotary.ComposeActivityKt.RIGHT_FOCUS_AREA_CONTENT_DESCRIPTION;
@@ -36,7 +37,9 @@ import static com.google.common.truth.Truth.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -1960,7 +1963,11 @@ public class RotaryServiceTest {
         appButton3.post(() -> appButton3.requestFocus());
         InstrumentationRegistry.getInstrumentation().waitForIdleSync();
         assertThat(appButton3.isFocused()).isTrue();
-        AccessibilityNodeInfo appButton3Node = createNode("app_button3");
+        AccessibilityNodeInfo appButton3Node = spy(createNode("app_button3"));
+        AccessibilityWindowInfo window = new WindowBuilder()
+                .setType(TYPE_SYSTEM)
+                .build();
+        doReturn(window).when(appButton3Node).getWindow();
         mRotaryService.setFocusedNode(appButton3Node);
         mRotaryService.mLongPressMs = 400;
 
@@ -1969,7 +1976,7 @@ public class RotaryServiceTest {
 
         // Pretend that appButton3Node is in a window without focus. So RotaryService
         // should perform ACTION_CLICK on it when rotary center button is clicked.
-        when(mRotaryService.isInFocusedWindow(appButton3Node)).thenReturn(false);
+        doReturn(false).when(mRotaryService).isInFocusedWindow(appButton3Node);
         // Click the center button of the controller.
         int validDisplayId = CarOccupantZoneManager.DISPLAY_TYPE_MAIN;
         KeyEvent centerButtonEventActionDown =
@@ -2050,7 +2057,11 @@ public class RotaryServiceTest {
         appButton3.post(() -> appButton3.requestFocus());
         InstrumentationRegistry.getInstrumentation().waitForIdleSync();
         assertThat(appButton3.isFocused()).isTrue();
-        AccessibilityNodeInfo appButton3Node = createNode("app_button3");
+        AccessibilityNodeInfo appButton3Node = spy(createNode("app_button3"));
+        AccessibilityWindowInfo window = new WindowBuilder()
+                .setType(TYPE_SYSTEM)
+                .build();
+        doReturn(window).when(appButton3Node).getWindow();
         mRotaryService.setFocusedNode(appButton3Node);
         mRotaryService.mLongPressMs = 0;
 
@@ -2059,7 +2070,7 @@ public class RotaryServiceTest {
 
         // Pretend that appButton3Node is in a window without focus. So RotaryService
         // should perform ACTION_CLICK on it when rotary center button is clicked.
-        when(mRotaryService.isInFocusedWindow(appButton3Node)).thenReturn(false);
+        doReturn(false).when(mRotaryService).isInFocusedWindow(appButton3Node);
         // Click the center button of the controller.
         int validDisplayId = CarOccupantZoneManager.DISPLAY_TYPE_MAIN;
         KeyEvent centerButtonEventActionDown =
@@ -2589,7 +2600,7 @@ public class RotaryServiceTest {
         AccessibilityNodeInfo appButton3Node = createNode("app_button3");
         mRotaryService.setFocusedNode(appButton3Node);
         mRotaryService.mInRotaryMode = true;
-        when(mRotaryService.isInFocusedWindow(appButton3Node)).thenReturn(true);
+        doReturn(true).when(mRotaryService).isInFocusedWindow(appButton3Node);
         assertThat(mRotaryService.mInDirectManipulationMode).isFalse();
         assertThat(mRotaryService.mIgnoreViewClickedNode).isNull();
 
