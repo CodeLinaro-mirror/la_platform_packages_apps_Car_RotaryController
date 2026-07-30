@@ -119,8 +119,10 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.stream.Collectors;
@@ -490,6 +492,20 @@ public class RotaryService extends AccessibilityService implements
 
     private static final Map<Integer, Integer> NAVIGATION_KEYCODE_TO_DPAD_KEYCODE_MAP;
 
+    /**
+     * Set of safe, standard accessibility global actions that untrusted applications are
+     * permitted to trigger via app-specific off-screen nudges. This prevents malicious
+     * apps from triggering sensitive actions (e.g., taking screenshots, locking the screen).
+     */
+    private static final Set<Integer> ALLOWED_OFF_SCREEN_NUDGE_GLOBAL_ACTIONS;
+
+    /**
+     * Set of safe, standard navigation key codes that untrusted applications are permitted
+     * to inject via app-specific off-screen nudges. This prevents malicious apps from
+     * injecting sensitive system keys (e.g., KEYCODE_POWER, KEYCODE_SYSRQ).
+     */
+    private static final Set<Integer> ALLOWED_OFF_SCREEN_NUDGE_KEY_CODES;
+
     static {
         Map<Integer, Integer> map = new HashMap<>();
         map.put(KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_SYSTEM_NAVIGATION_LEFT);
@@ -527,6 +543,31 @@ public class RotaryService extends AccessibilityService implements
         map.put(KeyEvent.KEYCODE_SYSTEM_NAVIGATION_RIGHT, KeyEvent.KEYCODE_DPAD_RIGHT);
 
         NAVIGATION_KEYCODE_TO_DPAD_KEYCODE_MAP = Collections.unmodifiableMap(map);
+    }
+
+    static {
+        Set<Integer> actions = new HashSet<>();
+        actions.add(GLOBAL_ACTION_BACK);
+        actions.add(GLOBAL_ACTION_HOME);
+        actions.add(GLOBAL_ACTION_NOTIFICATIONS);
+        actions.add(GLOBAL_ACTION_QUICK_SETTINGS);
+        ALLOWED_OFF_SCREEN_NUDGE_GLOBAL_ACTIONS = Collections.unmodifiableSet(actions);
+
+        Set<Integer> keyCodes = new HashSet<>();
+        keyCodes.add(KeyEvent.KEYCODE_DPAD_UP);
+        keyCodes.add(KeyEvent.KEYCODE_DPAD_DOWN);
+        keyCodes.add(KeyEvent.KEYCODE_DPAD_LEFT);
+        keyCodes.add(KeyEvent.KEYCODE_DPAD_RIGHT);
+        keyCodes.add(KeyEvent.KEYCODE_DPAD_CENTER);
+        keyCodes.add(KeyEvent.KEYCODE_BACK);
+        keyCodes.add(KeyEvent.KEYCODE_HOME);
+        keyCodes.add(KeyEvent.KEYCODE_TAB);
+        keyCodes.add(KeyEvent.KEYCODE_ENTER);
+        keyCodes.add(KeyEvent.KEYCODE_SYSTEM_NAVIGATION_UP);
+        keyCodes.add(KeyEvent.KEYCODE_SYSTEM_NAVIGATION_DOWN);
+        keyCodes.add(KeyEvent.KEYCODE_SYSTEM_NAVIGATION_LEFT);
+        keyCodes.add(KeyEvent.KEYCODE_SYSTEM_NAVIGATION_RIGHT);
+        ALLOWED_OFF_SCREEN_NUDGE_KEY_CODES = Collections.unmodifiableSet(keyCodes);
     }
 
     private Car mCar;
@@ -1701,7 +1742,21 @@ public class RotaryService extends AccessibilityService implements
      * </ul>
      * Returns whether a custom nudge action was performed.
      */
-    private boolean handleAppSpecificOffScreenNudge(@View.FocusRealDirection int direction) {
+    @VisibleForTesting
+    boolean handleAppSpecificOffScreenNudge(@View.FocusRealDirection int direction) {
+        if (mForegroundActivity == null) {
+            return false;
+        }
+        boolean isSystemApp = false;
+        try {
+            ApplicationInfo applicationInfo = getPackageManager().getApplicationInfo(
+                    mForegroundActivity.getPackageName(), /* flags= */ 0);
+            isSystemApp = (applicationInfo.flags & ApplicationInfo.FLAG_SYSTEM) != 0;
+        } catch (PackageManager.NameNotFoundException e) {
+            L.w("Failed to get application info for " + mForegroundActivity.getPackageName());
+            return false;
+        }
+
         Bundle activityMetaData = getForegroundActivityMetaData();
         Bundle packageMetaData = getForegroundPackageMetaData();
         int globalAction = getGlobalAction(activityMetaData, direction);
@@ -1709,6 +1764,10 @@ public class RotaryService extends AccessibilityService implements
             globalAction = getGlobalAction(packageMetaData, direction);
         }
         if (globalAction != INVALID_GLOBAL_ACTION) {
+            if (!isSystemApp && !ALLOWED_OFF_SCREEN_NUDGE_GLOBAL_ACTIONS.contains(globalAction)) {
+                L.w("Disallowed app-specific off-screen nudge global action: " + globalAction);
+                return false;
+            }
             L.d("App-specific off-screen nudge: " + globalActionToString(globalAction));
             performGlobalAction(globalAction);
             return true;
@@ -1719,6 +1778,11 @@ public class RotaryService extends AccessibilityService implements
             keyCode = getKeyCode(packageMetaData, direction);
         }
         if (keyCode != KEYCODE_UNKNOWN) {
+            if (!isSystemApp && !ALLOWED_OFF_SCREEN_NUDGE_KEY_CODES.contains(keyCode)) {
+                L.w("Disallowed app-specific off-screen nudge key code: "
+                        + KeyEvent.keyCodeToString(keyCode));
+                return false;
+            }
             L.d("App-specific off-screen nudge: " + KeyEvent.keyCodeToString(keyCode));
             injectKeyEvent(keyCode, ACTION_DOWN);
             injectKeyEvent(keyCode, ACTION_UP);
@@ -1739,6 +1803,22 @@ public class RotaryService extends AccessibilityService implements
             L.w("Failed to parse app-specific off-screen nudge intent: " + intentString);
             return false;
         }
+
+        if (!isSystemApp) {
+            // Sanitize intent: strip component, selector, and grant flags to prevent
+            // confused-deputy attacks.
+            intent.setComponent(null);
+            intent.setSelector(null);
+            intent.removeFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                    | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+                    | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);
+
+            // Require it to resolve only to CATEGORY_LAUNCHER activities.
+            intent.setAction(Intent.ACTION_MAIN);
+            intent.addCategory(Intent.CATEGORY_LAUNCHER);
+        }
+
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         List<ResolveInfo> activities =
                 getPackageManager().queryIntentActivities(intent, /* flags= */ 0);
