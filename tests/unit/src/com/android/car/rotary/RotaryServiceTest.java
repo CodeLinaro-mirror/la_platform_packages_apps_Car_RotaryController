@@ -35,7 +35,9 @@ import static com.android.car.ui.utils.RotaryConstants.ACTION_RESTORE_DEFAULT_FO
 import static com.google.common.truth.Truth.assertThat;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
@@ -53,7 +55,12 @@ import android.car.input.CarInputManager;
 import android.car.input.RotaryEvent;
 import android.content.ComponentName;
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.hardware.input.InputManager;
+import android.os.Bundle;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.accessibility.AccessibilityEvent;
@@ -75,6 +82,7 @@ import org.junit.Before;
 import org.junit.BeforeClass;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.MockitoAnnotations;
 import org.mockito.Spy;
 
@@ -2657,6 +2665,243 @@ public class RotaryServiceTest {
         when(event.getClassName()).thenReturn(DIRECT_MANIPULATION);
         mRotaryService.onAccessibilityEvent(event);
         assertThat(mRotaryService.mInDirectManipulationMode).isFalse();
+    }
+
+    @Test
+    public void
+            testHandleAppSpecificOffScreenNudge_nonSystemApp_allowedAction_allowed()
+                    throws Exception {
+        mRotaryService.mForegroundActivity =
+                new ComponentName("com.app", "com.app.MainActivity");
+        PackageManager mockPackageManager = mock(PackageManager.class);
+        doReturn(mockPackageManager).when(mRotaryService).getPackageManager();
+
+        ApplicationInfo appInfo = new ApplicationInfo();
+        appInfo.packageName = "com.app";
+        appInfo.flags = 0; // Not system app
+        appInfo.metaData = new Bundle();
+        appInfo.metaData.putInt("nudge.up.globalAction", 1 /* GLOBAL_ACTION_BACK */);
+        when(mockPackageManager.getApplicationInfo(eq("com.app"), anyInt()))
+                .thenReturn(appInfo);
+
+        ActivityInfo activityInfo = new ActivityInfo();
+        activityInfo.metaData = new Bundle();
+        when(mockPackageManager.getActivityInfo(any(ComponentName.class), anyInt()))
+                .thenReturn(activityInfo);
+
+        doAnswer(invocation -> null).when(mRotaryService).performGlobalAction(anyInt());
+
+        boolean result = mRotaryService.handleAppSpecificOffScreenNudge(View.FOCUS_UP);
+        assertThat(result).isTrue();
+        verify(mRotaryService).performGlobalAction(1 /* GLOBAL_ACTION_BACK */);
+    }
+
+    @Test
+    public void
+            testHandleAppSpecificOffScreenNudge_nonSystemApp_disallowedAction_blocked()
+                    throws Exception {
+        mRotaryService.mForegroundActivity =
+                new ComponentName("com.app", "com.app.MainActivity");
+        PackageManager mockPackageManager = mock(PackageManager.class);
+        doReturn(mockPackageManager).when(mRotaryService).getPackageManager();
+
+        ApplicationInfo appInfo = new ApplicationInfo();
+        appInfo.packageName = "com.app";
+        appInfo.flags = 0; // Not system app
+        appInfo.metaData = new Bundle();
+        appInfo.metaData.putInt("nudge.up.globalAction",
+                9 /* GLOBAL_ACTION_TAKE_SCREENSHOT */);
+        when(mockPackageManager.getApplicationInfo(eq("com.app"), anyInt()))
+                .thenReturn(appInfo);
+
+        ActivityInfo activityInfo = new ActivityInfo();
+        activityInfo.metaData = new Bundle();
+        when(mockPackageManager.getActivityInfo(any(ComponentName.class), anyInt()))
+                .thenReturn(activityInfo);
+
+        boolean result = mRotaryService.handleAppSpecificOffScreenNudge(View.FOCUS_UP);
+        assertThat(result).isFalse();
+    }
+
+    @Test
+    public void
+            testHandleAppSpecificOffScreenNudge_systemApp_disallowedAction_allowed()
+                    throws Exception {
+        mRotaryService.mForegroundActivity =
+                new ComponentName("com.system.app", "com.system.app.MainActivity");
+        PackageManager mockPackageManager = mock(PackageManager.class);
+        doReturn(mockPackageManager).when(mRotaryService).getPackageManager();
+
+        ApplicationInfo appInfo = new ApplicationInfo();
+        appInfo.packageName = "com.system.app";
+        appInfo.flags = ApplicationInfo.FLAG_SYSTEM;
+        appInfo.metaData = new Bundle();
+        appInfo.metaData.putInt("nudge.up.globalAction",
+                9 /* GLOBAL_ACTION_TAKE_SCREENSHOT */);
+        when(mockPackageManager.getApplicationInfo(eq("com.system.app"), anyInt()))
+                .thenReturn(appInfo);
+
+        ActivityInfo activityInfo = new ActivityInfo();
+        activityInfo.metaData = new Bundle();
+        when(mockPackageManager.getActivityInfo(any(ComponentName.class), anyInt()))
+                .thenReturn(activityInfo);
+
+        doAnswer(invocation -> null).when(mRotaryService).performGlobalAction(anyInt());
+
+        boolean result = mRotaryService.handleAppSpecificOffScreenNudge(View.FOCUS_UP);
+        assertThat(result).isTrue();
+        verify(mRotaryService).performGlobalAction(9 /* GLOBAL_ACTION_TAKE_SCREENSHOT */);
+    }
+
+    @Test
+    public void
+            testHandleAppSpecificOffScreenNudge_nonSystemApp_disallowedKeyCode_blocked()
+                    throws Exception {
+        mRotaryService.mForegroundActivity =
+                new ComponentName("com.app", "com.app.MainActivity");
+        PackageManager mockPackageManager = mock(PackageManager.class);
+        doReturn(mockPackageManager).when(mRotaryService).getPackageManager();
+
+        ApplicationInfo appInfo = new ApplicationInfo();
+        appInfo.packageName = "com.app";
+        appInfo.flags = 0; // Not system app
+        appInfo.metaData = new Bundle();
+        appInfo.metaData.putInt("nudge.up.keyCode", KeyEvent.KEYCODE_POWER);
+        when(mockPackageManager.getApplicationInfo(eq("com.app"), anyInt()))
+                .thenReturn(appInfo);
+
+        ActivityInfo activityInfo = new ActivityInfo();
+        activityInfo.metaData = new Bundle();
+        when(mockPackageManager.getActivityInfo(any(ComponentName.class), anyInt()))
+                .thenReturn(activityInfo);
+
+        boolean result = mRotaryService.handleAppSpecificOffScreenNudge(View.FOCUS_UP);
+        assertThat(result).isFalse();
+    }
+
+    @Test
+    public void
+            testHandleAppSpecificOffScreenNudge_systemApp_disallowedKeyCode_allowed()
+                    throws Exception {
+        mRotaryService.mForegroundActivity =
+                new ComponentName("com.system.app", "com.system.app.MainActivity");
+        PackageManager mockPackageManager = mock(PackageManager.class);
+        doReturn(mockPackageManager).when(mRotaryService).getPackageManager();
+
+        ApplicationInfo appInfo = new ApplicationInfo();
+        appInfo.packageName = "com.system.app";
+        appInfo.flags = ApplicationInfo.FLAG_SYSTEM;
+        appInfo.metaData = new Bundle();
+        appInfo.metaData.putInt("nudge.up.keyCode", KeyEvent.KEYCODE_POWER);
+        when(mockPackageManager.getApplicationInfo(eq("com.system.app"), anyInt()))
+                .thenReturn(appInfo);
+
+        ActivityInfo activityInfo = new ActivityInfo();
+        activityInfo.metaData = new Bundle();
+        when(mockPackageManager.getActivityInfo(any(ComponentName.class), anyInt()))
+                .thenReturn(activityInfo);
+
+        doAnswer(invocation -> null).when(mRotaryService).injectKeyEvent(anyInt(), anyInt());
+
+        boolean result = mRotaryService.handleAppSpecificOffScreenNudge(View.FOCUS_UP);
+        assertThat(result).isTrue();
+        verify(mRotaryService).injectKeyEvent(KeyEvent.KEYCODE_POWER, KeyEvent.ACTION_DOWN);
+        verify(mRotaryService).injectKeyEvent(KeyEvent.KEYCODE_POWER, KeyEvent.ACTION_UP);
+    }
+
+    @Test
+    public void
+            testHandleAppSpecificOffScreenNudge_nonSystemApp_sanitizedIntent()
+                    throws Exception {
+        mRotaryService.mForegroundActivity =
+                new ComponentName("com.app", "com.app.MainActivity");
+        PackageManager mockPackageManager = mock(PackageManager.class);
+        doReturn(mockPackageManager).when(mRotaryService).getPackageManager();
+
+        ApplicationInfo appInfo = new ApplicationInfo();
+        appInfo.packageName = "com.app";
+        appInfo.flags = 0; // Not system app
+        appInfo.metaData = new Bundle();
+        String maliciousIntent =
+                "intent:#Intent;component=com.evil.app/.Receiver;launchFlags=0x10000003;end";
+        appInfo.metaData.putString("nudge.up.intent", maliciousIntent);
+        when(mockPackageManager.getApplicationInfo(eq("com.app"), anyInt()))
+                .thenReturn(appInfo);
+
+        ActivityInfo activityInfo = new ActivityInfo();
+        activityInfo.metaData = new Bundle();
+        when(mockPackageManager.getActivityInfo(any(ComponentName.class), anyInt()))
+                .thenReturn(activityInfo);
+
+        List<ResolveInfo> resolveInfos = new ArrayList<>();
+        resolveInfos.add(new ResolveInfo());
+        when(mockPackageManager.queryIntentActivities(any(Intent.class), anyInt()))
+                .thenReturn(resolveInfos);
+
+        doAnswer(invocation -> null).when(mRotaryService).startActivity(any(Intent.class));
+
+        boolean result = mRotaryService.handleAppSpecificOffScreenNudge(View.FOCUS_UP);
+        assertThat(result).isTrue();
+
+        ArgumentCaptor<Intent> intentCaptor = ArgumentCaptor.forClass(Intent.class);
+        verify(mRotaryService).startActivity(intentCaptor.capture());
+        Intent capturedIntent = intentCaptor.getValue();
+
+        assertThat(capturedIntent.getComponent()).isNull();
+        assertThat(capturedIntent.getSelector()).isNull();
+        assertThat(capturedIntent.getAction()).isEqualTo(Intent.ACTION_MAIN);
+        assertThat(capturedIntent.hasCategory(Intent.CATEGORY_LAUNCHER)).isTrue();
+        assertThat(capturedIntent.getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                .isEqualTo(0);
+        assertThat(capturedIntent.getFlags() & Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                .isEqualTo(0);
+    }
+
+    @Test
+    public void
+            testHandleAppSpecificOffScreenNudge_systemApp_unsanitizedIntent()
+                    throws Exception {
+        mRotaryService.mForegroundActivity =
+                new ComponentName("com.system.app", "com.system.app.MainActivity");
+        PackageManager mockPackageManager = mock(PackageManager.class);
+        doReturn(mockPackageManager).when(mRotaryService).getPackageManager();
+
+        ApplicationInfo appInfo = new ApplicationInfo();
+        appInfo.packageName = "com.system.app";
+        appInfo.flags = ApplicationInfo.FLAG_SYSTEM;
+        appInfo.metaData = new Bundle();
+        String explicitIntent =
+                "intent:#Intent;component=com.system.app/.InternalActivity;"
+                + "launchFlags=0x10000003;end";
+        appInfo.metaData.putString("nudge.up.intent", explicitIntent);
+        when(mockPackageManager.getApplicationInfo(eq("com.system.app"), anyInt()))
+                .thenReturn(appInfo);
+
+        ActivityInfo activityInfo = new ActivityInfo();
+        activityInfo.metaData = new Bundle();
+        when(mockPackageManager.getActivityInfo(any(ComponentName.class), anyInt()))
+                .thenReturn(activityInfo);
+
+        List<ResolveInfo> resolveInfos = new ArrayList<>();
+        resolveInfos.add(new ResolveInfo());
+        when(mockPackageManager.queryIntentActivities(any(Intent.class), anyInt()))
+                .thenReturn(resolveInfos);
+
+        doAnswer(invocation -> null).when(mRotaryService).startActivity(any(Intent.class));
+
+        boolean result = mRotaryService.handleAppSpecificOffScreenNudge(View.FOCUS_UP);
+        assertThat(result).isTrue();
+
+        ArgumentCaptor<Intent> intentCaptor = ArgumentCaptor.forClass(Intent.class);
+        verify(mRotaryService).startActivity(intentCaptor.capture());
+        Intent capturedIntent = intentCaptor.getValue();
+
+        assertThat(capturedIntent.getComponent())
+                .isEqualTo(new ComponentName("com.system.app",
+                        "com.system.app.InternalActivity"));
+        // We do not assert that the URI grant flags are preserved because
+        // Intent.parseUri(..., URI_INTENT_SCHEME) automatically strips them for all callers
+        // on this platform version.
     }
 
     /**
